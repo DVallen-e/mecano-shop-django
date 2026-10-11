@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 from pathlib import Path
+from django.core.exceptions import ImproperlyConfigured
 from django.utils.translation import gettext_lazy as _
 import os 
 
@@ -49,6 +50,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'django.contrib.sites',
+    'cloudinary_storage',
+    'cloudinary',
 
     #my apps
 
@@ -173,6 +176,35 @@ import os
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# Keep local uploads on disk unless Cloudinary credentials are configured.
+# In production, configure all three values so product images survive deploys.
+CLOUDINARY_CREDENTIALS = {
+    "CLOUD_NAME": os.getenv("CLOUDINARY_CLOUD_NAME", ""),
+    "API_KEY": os.getenv("CLOUDINARY_API_KEY", ""),
+    "API_SECRET": os.getenv("CLOUDINARY_API_SECRET", ""),
+}
+configured_cloudinary_credentials = {
+    name: value
+    for name, value in CLOUDINARY_CREDENTIALS.items()
+    if value
+}
+if configured_cloudinary_credentials:
+    if len(configured_cloudinary_credentials) != len(CLOUDINARY_CREDENTIALS):
+        raise ImproperlyConfigured(
+            "Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and "
+            "CLOUDINARY_API_SECRET together."
+        )
+
+    CLOUDINARY_STORAGE = CLOUDINARY_CREDENTIALS
+    STORAGES = {
+        "default": {
+            "BACKEND": "shop.storage.OptimizedMediaCloudinaryStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
 
 # Set these in the environment from the Google Cloud OAuth client configuration.
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")

@@ -20,8 +20,31 @@ from .models import (
     PaymentAttempt,
     Product,
     ProductCharacteristic,
+    StripeWebhookEvent,
     Tag,
 )
+from .storage import OptimizedMediaCloudinaryStorage
+
+
+class CloudinaryStorageTests(TestCase):
+    @patch("shop.storage.CloudinaryResource")
+    def test_image_urls_request_automatic_format_and_quality(self, resource_class):
+        resource_class.return_value.build_url.return_value = (
+            "https://res.cloudinary.com/test/image/upload/f_auto,q_auto/sample"
+        )
+
+        url = OptimizedMediaCloudinaryStorage().url("products/sample")
+
+        self.assertIn("f_auto,q_auto", url)
+        resource_class.assert_called_once_with(
+            "media/products/sample",
+            default_resource_type="image",
+        )
+        resource_class.return_value.build_url.assert_called_once_with(
+            fetch_format="auto",
+            quality="auto",
+            secure=True,
+        )
 
 
 class ProductDetailTests(TestCase):
@@ -590,6 +613,135 @@ class StripePaymentTests(TestCase):
         profile_response = self.client.get(reverse("profile"))
         self.assertContains(profile_response, "Le paiement a été refusé.")
         self.assertContains(profile_response, "Vos articles restent réservés")
+
+    @override_settings(STRIPE_WEBHOOK_SECRET="whsec_placeholder")
+    @patch("stripe.Webhook.construct_event")
+    def test_payment_intent_success_confirms_order_and_checkout_saves_shipping(
+        self,
+        construct_event,
+    ):
+        self.order.inventory_reserved = True
+        self.order.payment_status = Order.PaymentStatus.PENDING
+        self.order.save(update_fields=("inventory_reserved", "payment_status"))
+        attempt = self.order.payment_attempts.create(
+            status=PaymentAttempt.Status.PENDING,
+            amount=self.order.total,
+            currency="eur",
+        )
+        payment_intent_event = {
+            "id": "evt_test_intent_paid",
+            "type": "payment_intent.succeeded",
+            "data": {
+                "object": {
+                    "id": "pi_test_paid",
+                    "amount": 3200,
+                    "currency": "eur",
+                    "metadata": {
+                        "order_id": str(self.order.pk),
+                        "payment_attempt_id": str(attempt.pk),
+                    },
+                },
+            },
+        }
+        checkout_event = {
+            "id": "evt_test_checkout_paid",
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "id": "cs_test_paid",
+                    "amount_total": 3200,
+                    "currency": "eur",
+                    "payment_status": "paid",
+                    "payment_intent": "pi_test_paid",
+                    "metadata": {
+                        "order_id": str(self.order.pk),
+                        "payment_attempt_id": str(attempt.pk),
+                    },
+                    "shipping_details": {
+                        "name": "Jean Dupont",
+                        "address": {
+                            "line1": "1 rue Exemple",
+                            "city": "Saint-Étienne",
+                            "postal_code": "42000",
+                            "country": "FR",
+                        },
+                    },
+                },
+            },
+        }
+        construct_event.side_effect = [payment_intent_event, checkout_event]
+        url = reverse("stripe_webhook")
+
+        for _ in range(2):
+            response = self.client.post(
+                url,
+                data=b"stripe-event",
+                content_type="application/json",
+                HTTP_STRIPE_SIGNATURE="valid-signature",
+            )
+            self.assertEqual(response.status_code, 200)
+
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(self.order.payment_status, Order.PaymentStatus.SUCCEEDED)
+        self.assertEqual(self.order.shipping_city, "Saint-Étienne")
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(attempt.payment_intent_id, "pi_test_paid")
+        self.assertEqual(attempt.checkout_session_id, "cs_test_paid")
+
+    @override_settings(STRIPE_WEBHOOK_SECRET="whsec_placeholder")
+    @patch("stripe.Webhook.construct_event")
+    def test_retried_processed_payment_intent_success_reconciles_pending_order(
+        self,
+        construct_event,
+    ):
+        self.order.payment_status = Order.PaymentStatus.PENDING
+        self.order.save(update_fields=("payment_status",))
+        attempt = self.order.payment_attempts.create(
+            status=PaymentAttempt.Status.PENDING,
+            payment_intent_id="pi_test_replayed",
+            amount=self.order.total,
+            currency="eur",
+        )
+        StripeWebhookEvent.objects.create(
+            event_id="evt_test_already_processed",
+            event_type="payment_intent.succeeded",
+            order=self.order,
+            processed_at=timezone.now(),
+        )
+        construct_event.return_value = {
+            "id": "evt_test_already_processed",
+            "type": "payment_intent.succeeded",
+            "data": {
+                "object": {
+                    "id": "pi_test_replayed",
+                    "amount": 3200,
+                    "currency": "eur",
+                    "metadata": {
+                        "order_id": str(self.order.pk),
+                        "payment_attempt_id": str(attempt.pk),
+                    },
+                },
+            },
+        }
+
+        response = self.client.post(
+            reverse("stripe_webhook"),
+            data=b"stripe-event",
+            content_type="application/json",
+            HTTP_STRIPE_SIGNATURE="valid-signature",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        attempt.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(
+            self.order.payment_status,
+            Order.PaymentStatus.SUCCEEDED,
+        )
 
     @override_settings(STRIPE_WEBHOOK_SECRET="whsec_placeholder")
     @patch("stripe.Webhook.construct_event")

@@ -17,17 +17,49 @@ python manage.py migrate
 
 ## Webhook local
 
-Installer Stripe CLI, puis lancer l’application et transférer les événements
-vers :
+Installer Stripe CLI et utiliser les clés Stripe **de test** (`sk_test_...`)
+dans le `.env` local. Démarrer Django dans un premier terminal :
+
+```sh
+python manage.py runserver
+```
+
+Dans un deuxième terminal, lancer l’écoute et le transfert des événements :
 
 ```sh
 stripe listen \
   --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired,payment_intent.payment_failed,payment_intent.succeeded \
   --forward-to localhost:8000/payments/webhook/stripe/
 ```
-Utiliser la valeur `whsec_...` affichée par Stripe CLI comme
-`STRIPE_WEBHOOK_SECRET` en local. L’endpoint vérifie la signature; ne pas
-désactiver cette vérification.
+
+Stripe CLI affiche un secret `whsec_...` au démarrage. Le copier dans le `.env`
+comme `STRIPE_WEBHOOK_SECRET`, puis redémarrer Django pour qu’il le recharge.
+Garder `stripe listen` actif pendant le test. Le secret CLI est distinct du
+secret de l’endpoint configuré dans le Dashboard Stripe.
+
+Effectuer ensuite une commande de test sur le site avec la carte Stripe de test
+`4242 4242 4242 4242`, une date d’expiration future et un CVC quelconque.
+Pendant la confirmation, le terminal Stripe doit afficher l’événement
+`checkout.session.completed` et la réponse HTTP `200` de l’application, par
+exemple :
+
+```text
+--> checkout.session.completed [evt_...]
+<-- [200] POST http://localhost:8000/payments/webhook/stripe/ [evt_...]
+```
+
+Le terminal Django doit également montrer
+`POST /payments/webhook/stripe/ ... 200`. Un `400` indique généralement un
+secret de signature incorrect ou périmé; reprendre le `whsec_...` de l’écoute
+Stripe CLI active et redémarrer Django. Un `503` indique que le secret webhook
+n’est pas configuré. La page `/payments/return/` ne confirme pas à elle seule
+le paiement: c’est la livraison réussie du webhook qui fait foi.
+
+Les sessions de test ont un identifiant `cs_test_...`. Les événements créés
+avec `stripe trigger` sont utiles pour tester la réception du webhook, mais ne
+représentent pas forcément une commande de la boutique: pour vérifier toute
+l’intégration, démarrer le paiement depuis une commande réelle de test sur le
+site.
 
 ## Endpoint de production
 
@@ -47,7 +79,14 @@ met à jour le statut de paiement et confirme une commande. Les sessions expiré
 ou paiements échoués libèrent la réservation; un nouvel essai la réserve de
 nouveau. Un refus carte (`payment_intent.payment_failed`) est enregistré sans
 fermer la session Checkout ni libérer le stock: le client peut réessayer dans
-Checkout. La confirmation de paiement reste fondée sur `checkout.session.completed`.
+Checkout. La confirmation de paiement provient d’un événement Stripe signé et
+vérifié, jamais de la redirection du navigateur. `checkout.session.completed`
+confirme une session payée; `payment_intent.succeeded` confirme aussi le paiement
+après validation du montant, de la devise et des métadonnées de commande.
+
+Les sessions dont l’identifiant commence par `cs_test_` sont en mode test et ne
+correspondent pas à un paiement réel. Pour les paiements en production, utiliser
+les clés live et le secret `whsec_...` de l’endpoint webhook live.
 
 Dans l’admin des commandes, l’action « Expire Stripe sessions pending over
 10 hours and release stock » récupère la session auprès de Stripe. Elle ne libère

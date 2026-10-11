@@ -683,9 +683,25 @@ def stripe_webhook(request):
             webhook_event = StripeWebhookEvent.objects.select_for_update().get(
                 pk=webhook_event.pk
             )
-            # Stripe retries deliveries; a processed event must have no second effect.
+            # A prior handler recorded PaymentIntent success without applying its
+            # order transition; allow Stripe's retry to reconcile that pending order.
             if webhook_event.processed_at:
-                return HttpResponse(status=200)
+                can_reconcile_payment_intent = (
+                    event_type == "payment_intent.succeeded"
+                    and webhook_event.order_id is not None
+                    and Order.objects.select_for_update().filter(
+                        pk=webhook_event.order_id,
+                        payment_status=Order.PaymentStatus.PENDING,
+                    ).exists()
+                )
+                if not can_reconcile_payment_intent:
+                    return HttpResponse(status=200)
+                logger.warning(
+                    "Reprocessing previously handled successful PaymentIntent "
+                    "for pending order %s (event %s).",
+                    webhook_event.order_id,
+                    event_id,
+                )
 
             if event_type in checkout_events | payment_intent_events and object_id:
                 metadata = stripe_object.get("metadata") or {}
@@ -734,7 +750,19 @@ def stripe_webhook(request):
                 if attempt is not None:
                     order = Order.objects.select_for_update().get(pk=attempt.order_id)
                     webhook_event.order = order
-                    if attempt.status != PaymentAttempt.Status.PENDING:
+                    checkout_paid = (
+                        event_type in (
+                            "checkout.session.completed",
+                            "checkout.session.async_payment_succeeded",
+                        )
+                        and stripe_object.get("payment_status") == "paid"
+                    )
+                    already_succeeded = (
+                        attempt.status == PaymentAttempt.Status.SUCCEEDED
+                    )
+                    if attempt.status != PaymentAttempt.Status.PENDING and not (
+                        already_succeeded and checkout_paid
+                    ):
                         webhook_event.processed_at = timezone.now()
                         webhook_event.save(update_fields=("order", "processed_at"))
                         return HttpResponse(status=200)
@@ -756,13 +784,19 @@ def stripe_webhook(request):
                             order.pk,
                             object_id,
                         )
-                        attempt.status = PaymentAttempt.Status.FAILED
-                        order.payment_status = Order.PaymentStatus.FAILED
+                        if not already_succeeded:
+                            attempt.status = PaymentAttempt.Status.FAILED
+                            order.payment_status = Order.PaymentStatus.FAILED
                     elif event_type in payment_intent_events:
                         # A card decline is diagnostic; Checkout can still be retried,
                         # so the order remains pending and its reserved stock is held.
                         attempt.payment_intent_id = object_id
-                        if event_type == "payment_intent.payment_failed":
+                        if event_type == "payment_intent.succeeded":
+                            attempt.status = PaymentAttempt.Status.SUCCEEDED
+                            attempt.last_error_code = ""
+                            order.payment_status = Order.PaymentStatus.SUCCEEDED
+                            order.status = Order.Status.PAID
+                        elif event_type == "payment_intent.payment_failed":
                             error = stripe_object.get("last_payment_error") or {}
                             attempt.last_error_code = (
                                 error.get("code")
@@ -771,13 +805,7 @@ def stripe_webhook(request):
                             )[:100]
                         else:
                             attempt.last_error_code = ""
-                    elif (
-                        event_type in (
-                            "checkout.session.completed",
-                            "checkout.session.async_payment_succeeded",
-                        )
-                        and stripe_object.get("payment_status") == "paid"
-                    ):
+                    elif checkout_paid:
                         # Confirm fulfillment only for a paid Checkout Session.
                         attempt.status = PaymentAttempt.Status.SUCCEEDED
                         intent = stripe_object.get("payment_intent")
@@ -812,7 +840,7 @@ def stripe_webhook(request):
                         or (
                             stripe_object.get("collected_information") or {}
                         ).get("shipping_details")
-                    ) if event_type in checkout_events else None
+                    ) if amount_matches and event_type in checkout_events else None
                     updated_order_fields = [
                         "payment_status",
                         "status",
