@@ -11,13 +11,13 @@
 
     <title>{% block title %}{% endblock %} - Teyssier</title>
 
-    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}">
 
     {% block extra_css %}{% endblock %}
 
 </head>
 
-<body class="bg-surface text-white {% block body_class %}{% endblock %}">
+<body class="bg-surface text-white bg-[#111] {% block body_class %}{% endblock %}">
 
     <div class="min-h-screen">
 
@@ -124,7 +124,9 @@
                     <div class="site-header-account flex items-center gap-3">
 
                         <a href="{% url 'profile' %}" class="hidden max-w-[12rem] truncate text-sm text-white/80 transition-colors hover:text-white sm:inline">
-                            {{ user.get_full_name|default:user.email|default:user.username }}
+                                      <span class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#c12026]/15 text-2xl font-extrabold text-[#c12026]">
+            {{ user.first_name|default:user.username|slice:":1"|upper }}
+          </span>
                         </a>
 
                         <form method="post" action="{% url 'logout' %}">

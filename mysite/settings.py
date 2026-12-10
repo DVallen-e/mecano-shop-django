@@ -54,13 +54,15 @@ INSTALLED_APPS = [
     'cloudinary',
 
     #my apps
-
+    
     'shop.apps.ShopConfig',
     'allauth',
     'allauth.account',
     'allauth.socialaccount',
-    'allauth.socialaccount.providers.apple',
+    #'allauth.socialaccount.providers.apple',
+    'allauth.socialaccount.providers.google',
 ]
+
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -154,7 +156,7 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
@@ -207,21 +209,21 @@ if configured_cloudinary_credentials:
     }
 
 # Set these in the environment from the Google Cloud OAuth client configuration.
-GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
-GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
 
 # Must exactly match the callback URL registered for the Google OAuth client.
-GOOGLE_REDIRECT_URI = "http://127.0.0.1:8000/auth/google/callback/"
+GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI",)
 
 # Apple credentials are used by django-allauth to sign and validate the OAuth
 # client secret. Set all four variables to enable the Apple button in the UI.
-APPLE_CLIENT_ID = os.getenv("APPLE_CLIENT_ID", "")
-APPLE_TEAM_ID = os.getenv("APPLE_TEAM_ID", "")
-APPLE_KEY_ID = os.getenv("APPLE_KEY_ID", "")
-APPLE_PRIVATE_KEY = os.getenv("APPLE_PRIVATE_KEY", "").replace("\\n", "\n")
-APPLE_LOGIN_ENABLED = all(
-    (APPLE_CLIENT_ID, APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY)
-)
+#APPLE_CLIENT_ID = os.getenv("APPLE_CLIENT_ID", "")
+#APPLE_TEAM_ID = os.getenv("APPLE_TEAM_ID", "")
+#APPLE_KEY_ID = os.getenv("APPLE_KEY_ID", "")
+#APPLE_PRIVATE_KEY = os.getenv("APPLE_PRIVATE_KEY", "").replace("\\n", "\n")
+#APPLE_LOGIN_ENABLED = all(
+   # (APPLE_CLIENT_ID, APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY)
+#)
 
 STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "")
 STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
@@ -229,12 +231,11 @@ STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
 # Apple Pay and Google Pay are presented by Stripe Checkout when enabled and
 # eligible; no separate wallet credentials are configured in Django here.
 SOCIALACCOUNT_PROVIDERS = {
-    "apple": {
+    "google": {
         "APP": {
-            "client_id": APPLE_CLIENT_ID,
-            "secret": APPLE_KEY_ID,
-            "key": APPLE_TEAM_ID,
-            "certificate_key": APPLE_PRIVATE_KEY,
+            "client_id": GOOGLE_CLIENT_ID,
+            "secret": GOOGLE_CLIENT_SECRET,
+            "key":"",
         },
         "SCOPE": ["email", "name"],
     },

@@ -7,21 +7,28 @@ to paid. Inventory is reserved in the database before redirecting to Stripe.
 import logging
 from decimal import Decimal
 
-from django.contrib import messages
-from django.contrib.auth import get_user_model, login, logout
+from django.contrib import messages , auth
+from django.contrib.auth import get_user_model, login, logout ,authenticate
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from django.db import DatabaseError, transaction
 from django.db.models import F, Prefetch
-from django.http import HttpResponse, HttpResponseNotAllowed
-from django.shortcuts import render, get_object_or_404, redirect
+from django.http import HttpResponse, HttpResponseNotAllowed 
+from django.shortcuts import render, get_object_or_404, redirect 
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.http import url_has_allowed_host_and_scheme , urlsafe_base64_encode
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
+from django.utils.html import strip_tags
+from django.template.loader import render_to_string
+from django.core.mail import send_mail
+from django.contrib.auth.tokens import default_token_generator
+from django.utils.encoding import force_bytes
+from django.contrib.sites.shortcuts import get_current_site
 
-from .forms import CheckoutContactForm
+from .forms import CheckoutContactForm , LoginForm , NewUserForm
+
 from .models import (
     FREE_SHIPPING_THRESHOLD,
     STANDARD_SHIPPING_FEE,
@@ -326,16 +333,86 @@ def cart(request):
 
 
 def login_page(request):
-    """Show social login choices and whether Apple sign-in is configured."""
+    """Login page with email/password and Google login."""
+
     next_url = _safe_login_redirect(request, request.GET.get("next"))
+
     if request.user.is_authenticated:
         return redirect(next_url)
 
+    if request.method == 'POST':
+
+        email = request.POST.get('email')
+        password = request.POST.get('password')
+
+        try:
+            user = User.objects.get(email=email)
+        except User.DoesNotExist:
+            user = None
+
+        if user is not None and user.check_password(password):
+
+            auth.login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+
+            email_subject_login = 'Garage Teyssier - Merci de votre connexion.'
+
+            email_message_login = (
+                f"Bonjour {user.first_name},\n\n"
+                "Merci de vous être connecté à votre compte sur Garage Teyssier.\n\n"
+                "Si vous n'êtes pas à l'origine de cette connexion, "
+                "veuillez nous contacter immédiatement.\n\n"
+                "Cordialement,\nL'équipe Garage Teyssier"
+            )
+
+            try:
+                send_mail(
+                    email_subject_login,
+                    email_message_login,
+                    settings.EMAIL_HOST_USER,
+                    [email],
+                    fail_silently=False,
+                )
+            except Exception:
+                pass
+
+            return redirect(next_url)
+
+        else:
+            messages.error(request, "Email or password incorrect.")
+
     return render(request, "login.html", {
         "next": next_url,
-        "apple_login_enabled": settings.APPLE_LOGIN_ENABLED,
     })
 
+
+def register_page(request):
+
+    if request.user.is_authenticated:
+        return redirect('home')
+
+    if request.method == "POST":
+        form = NewUserForm(request.POST)
+
+        if form.is_valid():
+            user = form.save(commit=False)
+
+            # Activation temporairement désactivée
+            user.is_active = True
+            user.save()
+
+            messages.success(
+                request,
+                "Votre compte a été créé avec succès !"
+            )
+
+            return redirect('login')
+
+    else:
+        form = NewUserForm()
+
+    return render(request, 'register.html', {
+        'form': form,
+    })
 
 @login_required(login_url="login")
 def profile(request):
@@ -903,6 +980,7 @@ def google_login(request):
             "https://www.googleapis.com/auth/userinfo.email",
             "https://www.googleapis.com/auth/userinfo.profile",
         ],
+     #   autogenerate_code_verifier=True,
     )
 
     flow.redirect_uri = settings.GOOGLE_REDIRECT_URI
@@ -962,7 +1040,7 @@ def google_callback(request):
     flow.code_verifier = code_verifier
 
     flow.fetch_token(
-        authorization_response=request.build_absolute_uri()
+        authorization_response=request.build_absolute_uri(),
     )
 
     google_data = id_token.verify_oauth2_token(
@@ -1006,8 +1084,10 @@ def google_callback(request):
 
     return redirect(next_url)
 
-
 def logout_view(request):
     """End the Django session and return to the storefront."""
     logout(request)
     return redirect("/")
+
+def contact(request):
+    return render(request, "contact.html")
