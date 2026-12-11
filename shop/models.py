@@ -5,11 +5,27 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import models
-
-
+from django.utils import timezone
 # Keep shipping rules here so cart display and order creation use the same values.
 FREE_SHIPPING_THRESHOLD = Decimal("120.00")
 STANDARD_SHIPPING_FEE = Decimal("7.00")
+
+
+
+class PendingRegistration(models.Model):
+    username = models.CharField(max_length=150)
+    email = models.EmailField()
+
+    password_hash = models.CharField(max_length=128)
+    code_hash = models.CharField(max_length=128)
+
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveIntegerField(default=0)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def is_expired(self):
+        return timezone.now() >= self.expires_at
 
 
 class Announcement(models.Model):
@@ -41,9 +57,18 @@ class Product(models.Model):
     name = models.CharField(max_length=200)
     slug = models.SlugField(unique=True)
 
+    reference = models.CharField(
+        max_length=100,
+        unique=True,
+        null=True,
+        blank=True
+    )
+
     tags = models.ManyToManyField(Tag, blank=True)
 
     description = models.TextField(blank=True)
+
+    compatibility = models.TextField(blank=True)
 
     price = models.DecimalField(
         max_digits=10,

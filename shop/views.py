@@ -16,18 +16,21 @@ from django.db.models import F, Prefetch
 from django.http import HttpResponse, HttpResponseNotAllowed 
 from django.shortcuts import render, get_object_or_404, redirect 
 from django.urls import reverse
-from django.utils.http import url_has_allowed_host_and_scheme , urlsafe_base64_encode
+from django.utils.http import url_has_allowed_host_and_scheme , urlsafe_base64_encode , urlsafe_base64_decode
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from django.utils.html import strip_tags
 from django.template.loader import render_to_string
-from django.core.mail import send_mail
+from django.core.mail import send_mail , EmailMessage
 from django.contrib.auth.tokens import default_token_generator
-from django.utils.encoding import force_bytes
+from django.utils.encoding import force_bytes ,force_str
 from django.contrib.sites.shortcuts import get_current_site
-
-from .forms import CheckoutContactForm , LoginForm , NewUserForm
+from .models import PendingRegistration
+from .forms import CheckoutContactForm , LoginForm , NewUserForm , ContactForm
+import secrets
+from datetime import timedelta
+from django.contrib.auth.hashers import make_password, check_password
 
 from .models import (
     FREE_SHIPPING_THRESHOLD,
@@ -391,28 +394,218 @@ def register_page(request):
         return redirect('home')
 
     if request.method == "POST":
+
         form = NewUserForm(request.POST)
 
         if form.is_valid():
-            user = form.save(commit=False)
 
-            # Activation temporairement désactivée
-            user.is_active = True
-            user.save()
+            username = form.cleaned_data['username']
+            email = form.cleaned_data['email']
+            password = form.cleaned_data['password1']
 
-            messages.success(
-                request,
-                "Votre compte a été créé avec succès !"
+            # Vérifier si le compte existe déjà
+            if User.objects.filter(username=username).exists():
+                messages.error(request, "Ce nom d'utilisateur existe déjà.")
+                return render(request, 'register.html', {'form': form})
+
+            if User.objects.filter(email=email).exists():
+                messages.error(request, "Cette adresse email existe déjà.")
+                return render(request, 'register.html', {'form': form})
+
+            # Générer un code à 6 chiffres
+            code = str(secrets.randbelow(900000) + 100000)
+
+            # Supprimer une ancienne inscription en attente
+            PendingRegistration.objects.filter(email=email).delete()
+
+            # Stocker temporairement les informations
+            pending = PendingRegistration.objects.create(
+                username=username,
+                email=email,
+                password_hash=make_password(password),
+                code_hash=make_password(code),
+                expires_at=timezone.now() + timedelta(minutes=10)
             )
 
-            return redirect('login')
+            try:
+
+                send_mail(
+                    subject="Code de vérification - Garage Teyssier",
+
+                    message=f"""
+Bonjour {username},
+
+Merci pour votre inscription chez Garage Teyssier.
+
+Votre code de vérification est :
+
+{code}
+
+Ce code expire dans 10 minutes.
+
+Si vous n'êtes pas à l'origine de cette demande, ignorez cet email.
+
+Garage Teyssier
+                    """,
+
+                    from_email=settings.DEFAULT_FROM_EMAIL,
+
+                    recipient_list=[email],
+
+                    fail_silently=False,
+                )
+
+                # Garder l'identifiant dans la session
+                request.session['pending_registration_id'] = pending.id
+
+                messages.success(
+                    request,
+                    "Un code de vérification a été envoyé à votre adresse email."
+                )
+
+                # Redirection vers la page de vérification
+                return redirect('verify_email')
+
+            except Exception as e:
+
+                pending.delete()
+
+                print("ERREUR EMAIL:", repr(e))
+
+                messages.error(
+                    request,
+                    "Impossible d'envoyer le code. Veuillez réessayer."
+                )
 
     else:
         form = NewUserForm()
 
     return render(request, 'register.html', {
-        'form': form,
+        'form': form
     })
+
+def verify_email(request):
+
+    if request.user.is_authenticated:
+        return redirect('home')
+
+    pending_id = request.session.get('pending_registration_id')
+
+    if not pending_id:
+        messages.error(
+            request,
+            "Veuillez recommencer votre inscription."
+        )
+        return redirect('register')
+
+    try:
+        pending = PendingRegistration.objects.get(id=pending_id)
+
+    except PendingRegistration.DoesNotExist:
+        request.session.pop('pending_registration_id', None)
+        return redirect('register')
+
+    # Vérifier expiration
+    if pending.is_expired():
+
+        pending.delete()
+
+        request.session.pop('pending_registration_id', None)
+
+        messages.error(
+            request,
+            "Votre code a expiré. Veuillez vous inscrire à nouveau."
+        )
+
+        return redirect('register')
+
+    if request.method == "POST":
+
+        code = request.POST.get('code', '').strip()
+
+        if not code.isdigit() or len(code) != 6:
+
+            messages.error(
+                request,
+                "Veuillez entrer un code valide de 6 chiffres."
+            )
+
+            return render(request, 'verify_email.html')
+
+        # Limiter les tentatives
+        if pending.attempts >= 5:
+
+            pending.delete()
+
+            request.session.pop('pending_registration_id', None)
+
+            messages.error(
+                request,
+                "Trop de tentatives. Veuillez recommencer."
+            )
+
+            return redirect('register')
+
+        pending.attempts += 1
+        pending.save(update_fields=['attempts'])
+
+        # Vérifier le code
+        if check_password(code, pending.code_hash):
+
+            # Vérifier à nouveau que le compte n'existe pas
+            if User.objects.filter(
+                username=pending.username
+            ).exists() or User.objects.filter(
+                email=pending.email
+            ).exists():
+
+                pending.delete()
+
+                request.session.pop('pending_registration_id', None)
+
+                messages.error(
+                    request,
+                    "Ce compte existe déjà."
+                )
+
+                return redirect('register')
+
+            # Créer le compte seulement maintenant
+            user = User.objects.create(
+                username=pending.username,
+                email=pending.email,
+                password=pending.password_hash,
+                is_active=True
+            )
+
+            # Supprimer les données temporaires
+            pending.delete()
+
+            request.session.pop('pending_registration_id', None)
+
+            # Connecter automatiquement l'utilisateur
+            login(
+                request,
+                user,
+                backend='django.contrib.auth.backends.ModelBackend'
+            )
+
+            messages.success(
+                request,
+                "Votre compte a été créé et votre email a été vérifié avec succès !"
+            )
+
+            return redirect('index')
+
+        else:
+
+            messages.error(
+                request,
+                "Code incorrect. Veuillez réessayer."
+
+            )
+
+    return render(request, 'verify_email.html')
 
 @login_required(login_url="login")
 def profile(request):
@@ -1090,4 +1283,89 @@ def logout_view(request):
     return redirect("/")
 
 def contact(request):
-    return render(request, "contact.html")
+    form = ContactForm(request.POST or None)
+
+    if request.method == 'POST':
+        if form.is_valid():
+            name = form.cleaned_data['name']
+            email = form.cleaned_data['email']
+            subject = form.cleaned_data['subject']
+            message = form.cleaned_data['message']
+
+            try:
+                mail = EmailMessage(
+                    subject=f"Contact Garage Teyssier - {subject}",
+                    body=f"""
+                    Nom: {name}
+                    Message:
+                    {message}
+                    """,
+                    from_email=email,
+                    to=[settings.DEFAULT_FROM_EMAIL],
+                    reply_to=[email],
+                )
+
+                mail.send()
+
+                messages.success(
+                    request,
+                    "Votre message a été envoyé avec succès !"
+                )
+                return redirect('contact')
+
+            except Exception as e:
+                        print("ERREUR EMAIL:", repr(e))
+                        messages.error(
+                        request,
+                        f"Erreur lors de l'envoi du message: {e}"
+                )
+
+        else:
+            print("ERREURS FORMULAIRE:", form.errors)
+
+    return render(request, 'contact.html', {'form': form})
+
+
+def password_reset_confirm(request, uidb64, token):
+    try:
+        uid = force_str(urlsafe_base64_decode(uidb64))
+        user = User.objects.get(pk=uid)
+    except (TypeError, ValueError, OverflowError, User.DoesNotExist):
+        user = None
+
+    if user is not None and default_token_generator.check_token(user, token):
+        if request.method == 'POST':
+            new_password = request.POST.get('new_password')
+            confirm_password = request.POST.get('confirm_password')
+
+            if new_password and confirm_password and new_password == confirm_password:
+                user.set_password(new_password)
+                user.save()
+                messages.success(request, "Votre mot de passe a été réinitialisé avec succès !")
+                return redirect('login')
+            else:
+                messages.error(request, "Les mots de passe ne correspondent pas ou sont invalides.")
+        return render(request, 'password_reset_confirm.html', {'validlink': True})
+    else:
+        messages.error(request, "Le lien de réinitialisation du mot de passe est invalide ou a expiré.")
+        return render(request, 'password_reset_confirm.html', {'validlink': False})
+    
+def reset_password(request):
+    if request.method == 'POST':
+        email = request.POST.get('email')
+        user = User.objects.filter(email=email).first()
+        if user:
+            # Générer un token de réinitialisation de mot de passe
+            token = default_token_generator.make_token(user)
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            reset_url = request.build_absolute_uri(
+                reverse('password_reset_confirm', kwargs={'uidb64': uid, 'token': token})
+            )
+            # Envoyer l'email de réinitialisation
+            subject = "Réinitialisation du mot de passe"
+            message = f"Bonjour {user.username},\n\nPour réinitialiser votre mot de passe, cliquez sur le lien suivant :\n{reset_url}\n\nSi vous n'avez pas demandé cette réinitialisation, ignorez cet email."
+            send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [user.email])
+            messages.success(request, "Un email de réinitialisation a été envoyé à votre adresse.")
+        else:
+            messages.error(request, "Aucun utilisateur trouvé avec cet email.")
+    return render(request, 'reset_password.html')

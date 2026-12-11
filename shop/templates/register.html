@@ -61,7 +61,7 @@
                 </p>
             {% endif %}
   
-<form method="post" action="{% url 'register' %}" class="container">
+<form method="post" action="{% url 'register' %}" class="container ">
     {% csrf_token %}
 
     {% if form.errors %}
@@ -72,7 +72,7 @@
 
     <div class="field">
         <input
-            class="w-full rounded-sm border border-white/15 bg-white/10 py-2 pl-10 pr-4 text-sm text-white placeholder-gray-400"
+            class="w-full rounded-sm border border-white/15 bg-white/10 py-2 pl-10 pr-4 text-sm text-white placeholder-gray-400 transition-colors focus:border-brand focus:outline-none"
             type="text"
             name="username"
             placeholder="Username"
@@ -83,7 +83,7 @@
 
     <div class="field">
         <input
-            class="w-full rounded-sm border border-white/15 bg-white/10 py-2 pl-10 pr-4 text-sm text-white placeholder-gray-400"
+            class="w-full rounded-sm border border-white/15 bg-white/10 py-2 pl-10 pr-4 text-sm text-white placeholder-gray-400 transition-colors focus:border-brand focus:outline-none"
             type="email"
             name="email"
             placeholder="Email"
@@ -94,7 +94,7 @@
 
     <div class="field">
         <input
-            class="w-full rounded-sm border border-white/15 bg-white/10 py-2 pl-10 pr-4 text-sm text-white placeholder-gray-400"
+            class="w-full rounded-sm border border-white/15 bg-white/10 py-2 pl-10 pr-4 text-sm text-white placeholder-gray-400 transition-colors focus:border-brand focus:outline-none"
             type="password"
             name="password1"
             placeholder="Mot de passe"
@@ -104,7 +104,7 @@
 
     <div class="field">
         <input
-            class="w-full rounded-sm border border-white/15 bg-white/10 py-2 pl-10 pr-4 text-sm text-white placeholder-gray-400"
+            class="w-full rounded-sm border border-white/15 bg-white/10 py-2 pl-10 pr-4 text-sm text-white placeholder-gray-400 transition-colors focus:border-brand focus:outline-none"
             type="password"
             name="password2"
             placeholder="Confirmer le mot de passe"

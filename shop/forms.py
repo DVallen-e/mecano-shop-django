@@ -38,3 +38,40 @@ class NewUserForm(UserCreationForm):
        except User.DoesNotExist:
            return email
        raise forms.ValidationError("L'adresse email est déjà enregistrée.")
+
+
+class ContactForm(forms.Form):
+    name = forms.CharField(
+        max_length=100,
+        label="Nom",
+        widget=forms.TextInput(attrs={
+            'placeholder': 'Votre nom',
+            'class': 'w-full rounded-sm border border-white/15 bg-white/10 px-4 py-3 text-sm text-white placeholder-gray-400 focus:border-brand focus:outline-none',
+        })
+    )
+
+    email = forms.EmailField(
+        label="Email",
+        widget=forms.EmailInput(attrs={
+            'placeholder': 'Votre adresse email',
+            'class': 'w-full rounded-sm border border-white/15 bg-white/10 px-4 py-3 text-sm text-white placeholder-gray-400 focus:border-brand focus:outline-none',
+        })
+    )
+
+    subject = forms.CharField(
+        max_length=200,
+        label="Sujet",
+        widget=forms.TextInput(attrs={
+            'placeholder': 'Sujet de votre demande',
+            'class': 'w-full rounded-sm border border-white/15 bg-white/10 px-4 py-3 text-sm text-white placeholder-gray-400 focus:border-brand focus:outline-none',
+        })
+    )
+
+    message = forms.CharField(
+        label="Message",
+        widget=forms.Textarea(attrs={
+            'placeholder': 'Écrivez votre message ici...',
+            'rows': 5,
+            'class': 'w-full resize-y rounded-sm border border-white/15 bg-white/10 px-4 py-3 text-sm text-white placeholder-gray-400 focus:border-brand focus:outline-none',
+        })
+    )

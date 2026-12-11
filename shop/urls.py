@@ -21,4 +21,8 @@ urlpatterns = [
     path("auth/google/callback/",views.google_callback,name="google_callback",),
     path("auth/logout/", views.logout_view, name="logout"),
     path("contact/", views.contact, name="contact"),
+    path('verify-email/', views.verify_email, name='verify_email'),
+    path('reset-password/', views.reset_password, name='reset_password'),
+    path('reset-password-confirm/<uidb64>/<token>/',views.password_reset_confirm,name='password_reset_confirm')
+
 ]

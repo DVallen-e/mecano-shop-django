@@ -169,10 +169,18 @@ STATICFILES_DIRS = [
 
 MAILERS = {
     'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+        'OPTIONS': {
+            'host': 'smtp.gmail.com',
+            'port': 587,
+            'username': os.getenv('EMAIL_HOST_USER'),
+            'password': os.getenv('EMAIL_HOST_PASSWORD'),
+            'use_tls': True,
+        },
     },
 }
 
+DEFAULT_FROM_EMAIL = os.getenv('EMAIL_HOST_USER')
 
 import os
 from dotenv import load_dotenv
@@ -214,7 +222,6 @@ GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
 
 # Must exactly match the callback URL registered for the Google OAuth client.
 GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI",)
-
 # Apple credentials are used by django-allauth to sign and validate the OAuth
 # client secret. Set all four variables to enable the Apple button in the UI.
 #APPLE_CLIENT_ID = os.getenv("APPLE_CLIENT_ID", "")
