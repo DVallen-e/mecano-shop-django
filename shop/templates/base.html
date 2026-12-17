@@ -23,6 +23,8 @@
 
         <!-- ==================== HEADER ==================== -->
 
+       
+
         <header class="sticky top-0 z-40 border-b border-white/10 bg-black">
 
             <div class="mx-auto flex max-w-7xl items-center gap-4 px-4 py-3">
@@ -36,8 +38,8 @@
                 >
 
                     <img
-                        src="https://www.garageteyssier42.fr/wp-content/uploads/2026/03/Logo_header.webp"
-                        alt="Garage Teyssier"
+                          src="{% static 'images/teyssierPiecesAutoLogo.png' %}"
+                        alt="Teyssier Pieces Auto"
                         class="h-12 w-auto object-contain"
                     >
 
@@ -116,19 +118,27 @@
 
                 </a>
 
-                <a  class="site-header-login flex items-center gap-2 bg-brand px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
-                    href="{% url 'contact' %}">Contact</a>
+
                 <!-- Login -->
 
                 {% if user.is_authenticated %}
 
                     <div class="site-header-account flex items-center gap-3">
 
-                        <a href="{% url 'profile' %}" class="hidden max-w-[12rem] truncate text-sm text-white/80 transition-colors hover:text-white sm:inline">
-                                      <span class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#c12026]/15 text-2xl font-extrabold text-[#c12026]">
-            {{ user.first_name|default:user.username|slice:":1"|upper }}
-          </span>
-                        </a>
+<a href="{% url 'profile' %}"
+   class="hidden sm:flex items-center gap-2.5 max-w-[12rem] text-sm text-white/80 transition-colors hover:text-white">
+
+    <!-- Avatar utilisateur -->
+    <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#c12026]/15 text-2xl font-extrabold text-[#c12026]">
+        {{ user.first_name|default:user.username|slice:":1"|upper }}
+    </span>
+
+    <!-- Username -->
+    <span class="truncate">
+        {{ user.get_full_name|default:user.username }}
+    </span>
+
+</a>
 
                         <form method="post" action="{% url 'logout' %}">
                             {% csrf_token %}
@@ -175,6 +185,8 @@
             </div>
 
         </header>
+
+
 
 
         <!-- ==================== ANNOUNCEMENT ==================== -->
@@ -390,13 +402,13 @@
                 <div class="flex items-center gap-3">
 
                     <img
-                        src="https://www.garageteyssier42.fr/wp-content/uploads/2026/03/Logo_header.webp"
-                        alt="Garage Teyssier"
+                        src="{% static 'images/teyssierPiecesAutoLogo.png' %}"
+                        alt="Teyssier Pieces Auto"
                         class="h-8 object-contain opacity-70"
                     >
 
                     <span>
-                        © 2026 Garage Teyssier — Saint-Étienne (42)
+                        © 2026 Teyssier Pieces Auto , Bonson (42)
                     </span>
 
                 </div>

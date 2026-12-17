@@ -18,7 +18,7 @@ from .models import (
     Product,
     ProductCharacteristic,
     StripeWebhookEvent,
-    Tag,
+    Tag, Category
 )
 
 logger = logging.getLogger(__name__)
@@ -38,20 +38,19 @@ class ProductCharacteristicInline(admin.TabularInline):
     model = ProductCharacteristic
     extra = 1
 
+@admin.register(Category)
+class CategoryAdmin(admin.ModelAdmin):
+    list_display = ('name', 'parent', 'is_active')
+    list_filter = ('parent', 'is_active')
+    search_fields = ('name',)
+    prepopulated_fields = {'slug': ('name',)}
+
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
-    list_display = (
-        "name",
-        "price",
-        "stock_quantity",
-    )
-
-    prepopulated_fields = {
-        "slug": ("name",),
-    }
-
-    inlines = (ProductCharacteristicInline,)
+    list_display = ('name', 'category', 'price', 'stock_quantity')
+    list_filter = ('category',)
+    search_fields = ('name', 'reference')
 
 
 class OrderItemInline(admin.TabularInline):

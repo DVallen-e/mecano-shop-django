@@ -8,6 +8,7 @@ urlpatterns = [
     # and a server-to-server webhook endpoint.
     path("", views.index, name="index"),
     path("product=/<slug:slug>/", views.product_detail, name="product_detail"),
+    path("category/<slug:slug>/",views.category_detail,name="category_detail"),
     path("cart/", views.cart, name="cart"),
     path("cart/add/<slug:slug>/", views.add_to_cart, name="add_to_cart"),
     path("cart/remove/<slug:slug>/", views.remove_from_cart, name="remove_from_cart"),
@@ -23,6 +24,7 @@ urlpatterns = [
     path("contact/", views.contact, name="contact"),
     path('verify-email/', views.verify_email, name='verify_email'),
     path('reset-password/', views.reset_password, name='reset_password'),
-    path('reset-password-confirm/<uidb64>/<token>/',views.password_reset_confirm,name='password_reset_confirm')
+    path('reset-password-confirm/<uidb64>/<token>/',views.password_reset_confirm,name='password_reset_confirm'),
+    path('profile/update/', views.update_profile, name='update_profile'),
 
 ]

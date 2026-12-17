@@ -15,8 +15,8 @@
     <div class="cart-header__inner">
       <a href="{% url 'index' %}" aria-label="Retour à la boutique" class="cart-header__logo">
         <img
-          src="https://www.garageteyssier42.fr/wp-content/uploads/2026/03/Logo_header.webp"
-          alt="Garage Teyssier"
+          src="{% static 'images/teyssierPiecesAutoLogo.png' %}"
+          alt="Teyssier Pieces Auto"
         >
       </a>
       <div class="cart-header__actions">
@@ -37,7 +37,7 @@
         </a>
         {% if user.is_authenticated %}
           <div class="cart-header__account">
-            <span>{{ user.get_full_name|default:user.email }}</span>
+            <span>{{ user.get_full_name|default:user.username }}</span>
             <form method="post" action="{% url 'logout' %}">
               {% csrf_token %}
               <button type="submit" class="cart-button cart-button--muted">Déconnexion</button>
@@ -239,10 +239,10 @@
     <div class="cart-footer__inner">
       <div class="cart-footer__brand">
         <img
-          src="https://www.garageteyssier42.fr/wp-content/uploads/2026/03/Logo_header.webp"
-          alt="Garage Teyssier"
+          src="{% static 'images/teyssierPiecesAutoLogo.png' %}"
+          alt="Teyssier Pieces Auto"
         >
-        <span>© 2026 Garage Teyssier — Saint-Étienne (42)</span>
+        <span>© 2026 Teyssier Pieces Auto , Bonson (42)</span>
       </div>
       <a href="{% url 'index' %}">Continuer mes achats</a>
     </div>

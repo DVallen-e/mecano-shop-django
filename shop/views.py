@@ -12,7 +12,7 @@ from django.contrib.auth import get_user_model, login, logout ,authenticate
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from django.db import DatabaseError, transaction
-from django.db.models import F, Prefetch
+from django.db.models import F, Prefetch ,Q
 from django.http import HttpResponse, HttpResponseNotAllowed 
 from django.shortcuts import render, get_object_or_404, redirect 
 from django.urls import reverse
@@ -26,11 +26,12 @@ from django.core.mail import send_mail , EmailMessage
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.encoding import force_bytes ,force_str
 from django.contrib.sites.shortcuts import get_current_site
-from .models import PendingRegistration
+from .models import PendingRegistration , Category
 from .forms import CheckoutContactForm , LoginForm , NewUserForm , ContactForm
 import secrets
 from datetime import timedelta
 from django.contrib.auth.hashers import make_password, check_password
+from django.core.paginator import Paginator
 
 from .models import (
     FREE_SHIPPING_THRESHOLD,
@@ -65,33 +66,71 @@ def _safe_login_redirect(request, target):
     return reverse("profile")
 
 
+
 def index(request):
-    """Render the searchable, tag-filtered product catalog."""
-    selected_tag = request.GET.get("tag")
-    query = request.GET.get("search", "")
-    announcement = Announcement.objects.filter(active=True).first()
 
     products = Product.objects.all()
-    tags = Tag.objects.all()
 
-    if selected_tag:
-        products = products.filter(tags__text=selected_tag)
+    # SEARCH
+    query = request.GET.get("search", "").strip()
 
     if query:
-        products = products.filter(name__icontains=query)
+        products = products.filter(
+            Q(name__icontains=query) |
+            Q(description__icontains=query) |
+            Q(reference__icontains=query) |
+            Q(compatibility__icontains=query)
+        ).distinct()
 
-    return render(request, "index.html", {
-        "products": products,
+    # FILTER BY TAG
+    selected_tag = request.GET.get("tag", "").strip()
+
+    if selected_tag:
+        products = products.filter(
+            tags__text=selected_tag
+        ).distinct()
+
+    # MAIN CATEGORIES + SUBCATEGORIES
+    categories = Category.objects.filter(
+        parent__isnull=True,
+        is_active=True
+    ).prefetch_related(
+        Prefetch(
+            "subcategories",
+            queryset=Category.objects.filter(
+                is_active=True
+            ).order_by("name"),
+            to_attr="active_subcategories"
+        )
+    ).order_by("name")
+
+    # TAGS
+    tags = Tag.objects.all().order_by("text")
+
+    # PAGINATION
+    paginator = Paginator(products, 20)
+
+    page_number = request.GET.get("page")
+    page_obj = paginator.get_page(page_number)
+
+    context = {
+        "products": page_obj.object_list,
+        "page_obj": page_obj,
+        "categories": categories,
         "tags": tags,
         "selected_tag": selected_tag,
         "query": query,
-        "announcement":announcement,
-    })
+    }
+
+    return render(request, "index.html", context)
 
 def product_detail(request, slug):
-    """Render one product with its tags and admin-managed characteristics."""
+
     product = get_object_or_404(
-        Product.objects.prefetch_related("tags", "characteristics"),
+        Product.objects.prefetch_related(
+            "tags",
+            "characteristics"
+        ),
         slug=slug,
     )
 
@@ -101,6 +140,54 @@ def product_detail(request, slug):
         {"product": product},
     )
 
+
+def category_detail(request, slug):
+
+    category = get_object_or_404(
+        Category,
+        slug=slug,
+        is_active=True
+    )
+
+    subcategories = Category.objects.filter(
+        parent=category,
+        is_active=True
+    )
+
+    if category.parent is None:
+
+        products = Product.objects.filter(
+            category__parent=category
+        )
+
+    else:
+
+        products = Product.objects.filter(
+            category=category
+        )
+
+    query = request.GET.get("search", "").strip()
+
+    if query:
+        products = products.filter(
+            Q(name__icontains=query) |
+            Q(description__icontains=query) |
+            Q(reference__icontains=query)
+        )
+
+    products = products.distinct()
+
+    paginator = Paginator(products, 20)
+    page_obj = paginator.get_page(request.GET.get("page"))
+
+    return render(request, "category.html", {
+        "category": category,
+        "subcategories": subcategories,
+        "products": page_obj.object_list,
+        "page_obj": page_obj,
+        "parent_category": category.parent,
+        "query": query,
+    })
 def add_to_cart(request, slug):
     """Add a validated quantity to the authenticated user's session cart."""
     if request.method != "POST":
@@ -634,6 +721,25 @@ def create_checkout_session(request, order_id):
     )
     return _start_stripe_checkout(request, order)
 
+@login_required(login_url="update_profile")
+def update_profile(request):
+    """Allow the user to edit their profile information."""
+    if not request.user.is_authenticated:
+        messages.info(request, "Connectez-vous pour modifier votre profil.")
+        return redirect(f"{reverse('login')}?next={reverse('profile')}")
+
+    if request.method == "POST":
+        form = NewUserForm(request.POST, instance=request.user)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Votre profil a été mis à jour avec succès.")
+            return redirect('profile')
+        else:
+            messages.error(request, "Veuillez corriger les erreurs ci-dessous.")
+    else:
+        form = NewUserForm(instance=request.user)
+
+    return render(request, 'update_profile.html', {'form': form})
 
 def _start_stripe_checkout(request, order):
     """Create or reuse Stripe's hosted Checkout Session for a reserved order.

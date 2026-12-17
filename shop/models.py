@@ -2,6 +2,7 @@
 """Persistent catalog, order, inventory, and payment records for the shop."""
 
 from decimal import Decimal
+import unicodedata
 
 from django.conf import settings
 from django.db import models
@@ -47,12 +48,37 @@ class Tag(models.Model):
     
 
 
-class Product(models.Model):
-    """A catalog product and its current available stock.
+class Category(models.Model):
+    name = models.CharField(max_length=200)
+    slug = models.SlugField(unique=True)
 
-    Checkout reserves stock by decrementing stock_quantity. A confirmed
-    cancellation or expired payment restores the reserved quantity.
-    """
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='subcategories'
+    )
+
+    image = models.ImageField(
+        upload_to='categories/',
+        blank=True,
+        null=True
+    )
+
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = "Category"
+        verbose_name_plural = "Categories"
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class Product(models.Model):
+    """A catalog product and its current available stock."""
 
     name = models.CharField(max_length=200)
     slug = models.SlugField(unique=True)
@@ -62,6 +88,15 @@ class Product(models.Model):
         unique=True,
         null=True,
         blank=True
+    )
+
+    # New category relationship
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='products'
     )
 
     tags = models.ManyToManyField(Tag, blank=True)
@@ -82,10 +117,12 @@ class Product(models.Model):
         blank=True,
         null=True
     )
+
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return self.name
+
 
 
 class Order(models.Model):

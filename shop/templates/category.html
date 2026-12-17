@@ -1,0 +1,478 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+
+<section class="mx-auto mt-10 max-w-7xl px-4 pb-20">
+
+    <!-- HEADER -->
+
+    <div class="mb-8">
+
+        <span class="text-[11px] font-bold uppercase tracking-[0.3em] text-[#c12026]">
+            Catalogue automobile
+        </span>
+
+        <h1 class="mt-2 text-2xl font-extrabold text-white">
+            {{ category.name }}
+        </h1>
+
+        <p class="mt-2 text-sm text-gray-400">
+            Retrouvez toutes nos pièces automobiles.
+        </p>
+
+    </div>
+
+
+    <!-- SUBCATEGORIES -->
+
+    {% if subcategories %}
+
+    <div class="mb-12">
+
+        <h2 class="mb-5 text-lg font-extrabold text-white">
+            Sous-catégories
+        </h2>
+
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
+
+            {% for subcategory in subcategories %}
+
+            <a href="{% url 'category_detail' subcategory.slug %}"
+               class="group relative flex min-h-[145px] flex-col justify-between overflow-hidden border border-white/10 bg-[#181818] p-5 transition-all duration-500 hover:-translate-y-2 hover:border-[#c12026] hover:shadow-[0_12px_35px_rgba(193,32,38,0.2)]">
+
+                <div class="flex items-center justify-between">
+
+                    <div class="flex h-12 w-12 items-center justify-center bg-[#c12026]/10 text-[#c12026] transition-all duration-300 group-hover:bg-[#c12026] group-hover:text-white">
+
+                        <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24">
+                            <path d="M4 7h16v13H4z"/>
+                            <path d="M8 7V4h8v3M8 12h8"/>
+                        </svg>
+
+                    </div>
+
+                    <span class="text-xs text-gray-600">
+                        {{ forloop.counter|stringformat:"02d" }}
+                    </span>
+
+                </div>
+
+                <div class="mt-5">
+
+                    <h3 class="text-sm font-extrabold text-white group-hover:text-[#c12026]">
+                        {{ subcategory.name }}
+                    </h3>
+
+                    <p class="mt-1 text-xs text-gray-500">
+                        Découvrir les produits
+                    </p>
+
+                </div>
+
+                <div class="absolute bottom-0 left-0 h-[3px] w-0 bg-[#c12026] transition-all duration-500 group-hover:w-full"></div>
+
+            </a>
+
+            {% endfor %}
+
+        </div>
+
+    </div>
+
+    {% endif %}
+
+
+    <!-- PRODUCTS HEADER -->
+
+    <div class="mb-6 flex items-center justify-between border-t border-white/10 pt-8">
+
+        <h2 class="text-xl font-extrabold text-white">
+            Nos produits
+        </h2>
+
+        <span class="text-xs text-gray-500">
+            {{ page_obj.paginator.count }} produits
+        </span>
+
+    </div>
+
+
+    {% if products %}
+
+
+    <!-- ==================== MOBILE PRODUCTS ==================== -->
+
+    <div class="flex flex-col divide-y divide-white/10 sm:hidden">
+
+        {% for product in products %}
+
+            {% if product.stock_quantity %}
+                <a href="{% url 'product_detail' product.slug %}"
+                   class="flex items-center gap-3 py-3 transition-colors hover:bg-white/5">
+            {% else %}
+                <div class="flex cursor-not-allowed items-center gap-3 py-3 opacity-60">
+            {% endif %}
+
+                <!-- IMAGE -->
+
+                <div class="h-20 w-20 shrink-0 overflow-hidden bg-surface-light">
+
+                    {% if product.image %}
+
+                        <img src="{{ product.image.url }}"
+                             alt="{{ product.name }}"
+                             class="h-full w-full object-cover"
+                             loading="lazy">
+
+                    {% else %}
+
+                        <div class="flex h-full w-full items-center justify-center text-xs text-gray-600">
+                            Pas d'image
+                        </div>
+
+                    {% endif %}
+
+                </div>
+
+
+                <!-- INFORMATION -->
+
+                <div class="min-w-0 flex-1">
+
+                    {% if product.tags.all %}
+
+                        <div class="mb-0.5 flex flex-wrap gap-1">
+
+                            {% for tag in product.tags.all %}
+
+                                <span class="text-[10px] font-semibold uppercase tracking-wider text-brand">
+                                    {{ tag.text }}
+                                </span>
+
+                            {% endfor %}
+
+                        </div>
+
+                    {% endif %}
+
+
+                    <h3 class="truncate text-sm font-bold leading-snug text-white">
+                        {{ product.name }}
+                    </h3>
+
+
+                    {% if product.description %}
+
+                        <p class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-gray-400">
+                            {{ product.description }}
+                        </p>
+
+                    {% endif %}
+
+
+                    <p class="mt-1 text-sm">
+                        <span class="font-extrabold text-white">
+                            {{ product.price|floatformat:2 }}
+                        </span>
+                        <span class="text-xs font-bold text-white/80">€</span>
+                    </p>
+
+
+                    <p class="mt-1 text-xs text-gray-400">
+
+                        {% if product.stock_quantity %}
+                            {{ product.stock_quantity }} en stock
+                        {% else %}
+                            Produit indisponible — hors stock
+                        {% endif %}
+
+                    </p>
+
+                </div>
+
+
+                {% if product.stock_quantity %}
+
+                    <span class="shrink-0 bg-brand p-2.5 text-white">
+
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path d="M5 12h14"/>
+                            <path d="m12 5 7 7-7 7"/>
+                        </svg>
+
+                    </span>
+
+                {% endif %}
+
+
+            {% if product.stock_quantity %}
+                </a>
+            {% else %}
+                </div>
+            {% endif %}
+
+        {% endfor %}
+
+    </div>
+
+
+    <!-- ==================== DESKTOP PRODUCTS ==================== -->
+
+    <div class="group/grid hidden grid-cols-2 gap-5 sm:grid lg:grid-cols-3 xl:grid-cols-4">
+
+        {% for product in products %}
+
+            {% if product.stock_quantity %}
+
+                <a href="{% url 'product_detail' product.slug %}"
+                   class="product-card flex flex-col border border-white/10 bg-surface-light transition-all duration-300 hover:z-10 hover:scale-105 hover:border-brand/60 hover:shadow-2xl hover:shadow-black/60">
+
+            {% else %}
+
+                <div class="product-card flex cursor-not-allowed flex-col border border-white/10 bg-surface-light opacity-60">
+
+            {% endif %}
+
+
+                <!-- IMAGE -->
+
+                <div class="relative h-48 overflow-hidden bg-[#222]">
+
+                    {% if product.image %}
+
+                        <img src="{{ product.image.url }}"
+                             alt="{{ product.name }}"
+                             class="product-img h-full w-full object-cover transition-transform duration-500"
+                             loading="lazy">
+
+                    {% else %}
+
+                        <div class="flex h-full w-full items-center justify-center text-sm text-gray-600">
+                            Pas d'image
+                        </div>
+
+                    {% endif %}
+
+                </div>
+
+
+                <!-- PRODUCT CONTENT -->
+
+                <div class="flex flex-1 flex-col gap-3 p-4">
+
+                    <div>
+
+                        {% if product.tags.all %}
+
+                            <div class="flex flex-wrap gap-1.5">
+
+                                {% for tag in product.tags.all %}
+
+                                    <span class="inline-block rounded-full bg-brand/15 px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-brand">
+                                        {{ tag.text }}
+                                    </span>
+
+                                {% endfor %}
+
+                            </div>
+
+                        {% endif %}
+
+
+                        <h3 class="mt-2 text-sm font-bold leading-snug text-white">
+                            {{ product.name }}
+                        </h3>
+
+
+                        {% if product.description %}
+
+                            <p class="mt-1 text-xs leading-relaxed text-gray-400">
+                                {{ product.description }}
+                            </p>
+
+                        {% endif %}
+
+                    </div>
+
+
+                    <!-- PRICE -->
+
+                    <div class="mt-auto text-2xl">
+
+                        <span class="font-extrabold text-white">
+                            {{ product.price|floatformat:2 }}
+                        </span>
+
+                        <span class="text-sm font-bold text-white/80">€</span>
+
+                    </div>
+
+
+                    <!-- STOCK -->
+
+                    <p class="mt-1 text-xs text-gray-400">
+
+                        {% if product.stock_quantity %}
+                            {{ product.stock_quantity }} en stock
+                        {% else %}
+                            Produit indisponible — hors stock
+                        {% endif %}
+
+                    </p>
+
+
+                    <!-- BUTTON -->
+
+                    {% if product.stock_quantity %}
+
+                        <span class="flex w-full items-center justify-center gap-2 bg-brand py-2 text-sm font-bold text-white">
+
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path d="M5 12h14"/>
+                                <path d="m12 5 7 7-7 7"/>
+                            </svg>
+
+                            Voir le produit
+
+                        </span>
+
+                    {% else %}
+
+                        <span class="flex w-full items-center justify-center bg-white/10 py-2 text-sm font-bold text-gray-400">
+                            Produit indisponible — hors stock
+                        </span>
+
+                    {% endif %}
+
+                </div>
+
+
+            {% if product.stock_quantity %}
+                </a>
+            {% else %}
+                </div>
+            {% endif %}
+
+        {% endfor %}
+
+    </div>
+
+
+    <!-- ==================== PAGINATION ==================== -->
+
+    {% if page_obj.paginator.num_pages > 1 %}
+
+    <nav class="mt-10 sm:mt-14 flex flex-col items-center gap-4"
+         aria-label="Pagination">
+
+        <p class="text-xs sm:text-sm text-gray-400">
+
+            Page
+            <span class="font-bold text-white">
+                {{ page_obj.number }}
+            </span>
+
+            sur
+
+            <span class="font-bold text-white">
+                {{ page_obj.paginator.num_pages }}
+            </span>
+
+            <span class="mx-1 text-white/20">|</span>
+
+            {{ page_obj.paginator.count }} produits
+
+        </p>
+
+
+        <div class="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+
+            {% if page_obj.has_previous %}
+
+                <a href="?page={{ page_obj.previous_page_number }}"
+                   class="flex min-h-9 items-center justify-center border border-white/15 px-4 text-sm font-semibold text-white transition hover:border-brand hover:bg-brand">
+
+                    &larr; Précédent
+
+                </a>
+
+            {% endif %}
+
+
+            {% for num in page_obj.paginator.page_range %}
+
+                {% if num == page_obj.number %}
+
+                    <span aria-current="page"
+                          class="flex min-h-9 min-w-9 items-center justify-center border border-brand bg-brand px-3 text-sm font-bold text-white">
+
+                        {{ num }}
+
+                    </span>
+
+                {% elif num > page_obj.number|add:'-2' and num < page_obj.number|add:'2' %}
+
+                    <a href="?page={{ num }}"
+                       class="flex min-h-9 min-w-9 items-center justify-center border border-white/15 px-3 text-sm font-semibold text-gray-300 transition hover:border-brand hover:text-white">
+
+                        {{ num }}
+
+                    </a>
+
+                {% endif %}
+
+            {% endfor %}
+
+
+            {% if page_obj.has_next %}
+
+                <a href="?page={{ page_obj.next_page_number }}"
+                   class="flex min-h-9 items-center justify-center border border-white/15 px-4 text-sm font-semibold text-white transition hover:border-brand hover:bg-brand">
+
+                    Suivant &rarr;
+
+                </a>
+
+            {% endif %}
+
+        </div>
+
+    </nav>
+
+    {% endif %}
+
+
+    {% else %}
+
+
+    <!-- EMPTY STATE -->
+
+    <div class="border border-white/10 bg-[#181818] px-5 py-16 text-center">
+
+        <svg class="mx-auto mb-4 h-10 w-10 text-gray-600"
+             fill="none"
+             stroke="currentColor"
+             stroke-width="1.5"
+             viewBox="0 0 24 24">
+
+            <circle cx="11" cy="11" r="7"/>
+            <path d="m16 16 4 4"/>
+
+        </svg>
+
+        <h3 class="text-base font-bold text-white">
+            Aucun produit trouvé
+        </h3>
+
+        <p class="mt-2 text-sm text-gray-500">
+            Aucun produit disponible dans cette catégorie pour le moment.
+        </p>
+
+    </div>
+
+    {% endif %}
+
+</section>
+
+{% endblock %}

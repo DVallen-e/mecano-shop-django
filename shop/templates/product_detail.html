@@ -110,7 +110,7 @@
         <dl class="product-specs">
             <div class="product-spec">
                 <dt>Référence</dt>
-                <dd>{{ product.slug }}</dd>
+                <dd>{{ product.reference}}</dd>
             </div>
             <div class="product-spec">
                 <dt>Catégorie</dt>
@@ -123,6 +123,10 @@
             <div class="product-spec">
                 <dt>Prix</dt>
                 <dd>{{ product.price|floatformat:2 }} €</dd>
+            </div>
+            <div class="product-spec">
+                <dt>Compatibilité</dt>
+                <dd>{{ product.compatibility }}</dd>
             </div>
             {% for characteristic in product.characteristics.all %}
                 <div class="product-spec">
