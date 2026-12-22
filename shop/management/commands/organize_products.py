@@ -2,7 +2,6 @@
 from django.core.management.base import BaseCommand
 from django.utils.text import slugify
 from django.db import transaction
-from django.db.models import Q
 
 import unicodedata
 import re
@@ -324,6 +323,7 @@ RULES = {
     # ==========================================
     # FILTRATION
     # ==========================================
+
 "filtre": [
 
     ("Filtre à huile", 220, [
@@ -334,7 +334,6 @@ RULES = {
 
     ("Filtre à air", 219, [
         "filtre a air",
-        "filtre a air moteur",
         "air filter",
     ]),
 
@@ -344,16 +343,12 @@ RULES = {
         "cabin filter",
         "filtre interieur",
         "filtre d habitacle",
-        "filtre habitacle charbon actif",
-        "filtre d habitacle au charbon actif",
-
-    ]),
-
-    ("Filtre à pollen", 217, [
         "filtre a pollen",
         "filtre pollen",
         "pollen filter",
         "filtre antipollen",
+        "filtre habitacle charbon actif",
+        "filtre d habitacle au charbon actif",
     ]),
 
     ("Filtre à carburant", 216, [
@@ -389,20 +384,6 @@ RULES = {
         "boitier filtre air",
         "boitier de filtre a air",
         "air filter housing",
-    ]),
-
-    ("Bouchon de vidange", 211, [
-        "bouchon vidange",
-        "bouchon de vidange",
-        "oil drain plug",
-        "drain plug",
-    ]),
-
-    ("Capteur de pression différentielle FAP", 210, [
-        "capteur pression differentielle",
-        "capteur fap",
-        "capteur pression fap",
-        "differential pressure sensor",
     ]),
 
     ("Boîtier de filtre à carburant", 209, [
@@ -679,8 +660,46 @@ RULES = {
     ],
 }
 
-    # ==========================================
-  
+
+# Explicit aliases for categories that already exist in the database under
+# different names. Keys are normalized before comparison.
+# Only merge entries listed here; do not merge categories just because
+# their names look similar.
+CATEGORY_ALIASES = {
+    "filtres": {
+        "Filtres à air": "Filtre à air",
+        "Filtre à air moteur": "Filtre à air",
+        "Filtres à huile": "Filtre à huile",
+        "Filtre à pollen": "Filtre d'habitacle",
+    },
+
+    "freinage": {
+        "Disques de frein": "Disque de frein",
+        "Flexibles de frein": "Flexible de frein",
+        "Plaquettes de frein": "Plaquettes de frein",
+        "Étriers de frein": "Étrier de frein",
+    },
+
+    "moteur": {
+        "Pistons": "Piston",
+    },
+
+    "suspension": {
+        "Amortisseurs": "Amortisseur",
+        "Coupelle de suspension": "Coupelle d'amortisseur",
+    },
+}
+PARENT_ALIASES = {
+    "moteur": "moteur",
+    "freinage": "freinage",
+    "filtre": "filtres",
+    "filtres": "filtres",
+    "embrayage": "embrayage",
+    "suspension": "suspension",
+    "transmission": "transmission",
+    "distribution": "distribution",
+    "refroidissement": "refroidissement",
+}
 
 
 def normalize(value):
@@ -733,91 +752,203 @@ def detect_subcategory(product, rules):
     return None
 
 
-class Command(BaseCommand):
+def canonical_subcategory_name(parent_slug, subcategory_name):
+    """Return the official display name for a known category alias."""
+    aliases = CATEGORY_ALIASES.get(parent_slug, {})
+    normalized_aliases = {
+        normalize(alias): official
+        for alias, official in aliases.items()
+    }
+    return normalized_aliases.get(
+        normalize(subcategory_name),
+        subcategory_name
+    )
 
-    help = "Reorganize all products into correct categories"
+
+def merge_category_aliases(parent, dry_run=False, stdout=None, style=None):
+    """Merge only explicitly configured aliases into their canonical category.
+
+    Products and child categories are reassigned before the old category is
+    deactivated. The old row is retained, so its history/identity is not lost.
+    """
+    aliases = CATEGORY_ALIASES.get(parent.slug, {})
+    merged_categories = 0
+    moved_products = 0
+
+    for old_name, canonical_name in aliases.items():
+        canonical_slug = f"{parent.slug}-{slugify(canonical_name)}"
+        old_norm = normalize(old_name)
+        canonical_norm = normalize(canonical_name)
+
+        candidates = list(
+            Category.objects.filter(parent=parent).order_by("id")
+        )
+        old_categories = [
+            category for category in candidates
+            if normalize(category.name) == old_norm
+            and normalize(category.name) != canonical_norm
+        ]
+        if not old_categories:
+            continue
+
+        canonical = next(
+            (
+                category for category in candidates
+                if normalize(category.name) == canonical_norm
+            ),
+            None
+        )
+
+        if canonical is None:
+            canonical = next(
+                (category for category in candidates
+                 if category.slug == canonical_slug),
+                None
+            )
+
+        # If the official category does not exist, reuse an old alias row.
+        # This preserves its primary key and existing relations.
+        if canonical is None:
+            canonical = old_categories.pop(0)
+            slug_owner = Category.objects.filter(
+                slug=canonical_slug
+            ).exclude(pk=canonical.pk).first()
+            if slug_owner and slug_owner.parent_id != parent.id:
+                if stdout:
+                    stdout.write(
+                        f"SLUG CONFLICT: {canonical_slug}; "
+                        f"cannot rename category {canonical.name!r}."
+                    )
+                continue
+
+            if not dry_run:
+                canonical.name = canonical_name
+                canonical.slug = canonical_slug
+                canonical.is_active = True
+                canonical.save(update_fields=["name", "slug", "is_active"])
+            elif stdout:
+                stdout.write(
+                    f"DRY RUN: rename {canonical.name!r} -> {canonical_name!r}"
+                )
+
+        elif not dry_run and not canonical.is_active:
+            canonical.is_active = True
+            canonical.save(update_fields=["is_active"])
+
+        for duplicate in old_categories:
+            product_count = Product.objects.filter(category=duplicate).count()
+            child_count = Category.objects.filter(parent=duplicate).count()
+
+            if stdout:
+                stdout.write(
+                    f"MERGE: {duplicate.name} -> {canonical_name} "
+                    f"(products: {product_count}, subcategories: {child_count})"
+                )
+
+            if not dry_run:
+                with transaction.atomic():
+                    moved_products += Product.objects.filter(
+                        category=duplicate
+                    ).update(category=canonical)
+                    Category.objects.filter(parent=duplicate).update(
+                        parent=canonical
+                    )
+                    duplicate.is_active = False
+                    duplicate.save(update_fields=["is_active"])
+            else:
+                moved_products += product_count
+
+            merged_categories += 1
+
+    return merged_categories, moved_products
+
+
+class Command(BaseCommand):
+    help = "Reorganize products and safely merge explicitly configured duplicate categories"
 
     def add_arguments(self, parser):
         parser.add_argument(
             "--dry-run",
-            action="store_true"
+            action="store_true",
+            help="Show planned changes without modifying the database.",
         )
 
     def handle(self, *args, **options):
-
         dry_run = options["dry_run"]
 
         categorized = 0
         unchanged = 0
         unknown = 0
+        merged_categories = 0
+        moved_products = 0
 
-        PARENT_ALIASES = {
-            "moteur": "moteur",
-            "freinage": "freinage",
-            "filtre": "filtres",
-            "filtres": "filtres",
-            "suspension": "suspension",
-            "distribution": "distribution",
-            "refroidissement": "refroidissement",
-        }
+        if dry_run:
+            self.stdout.write(self.style.WARNING(
+                "DRY RUN: aucune modification ne sera enregistrée."
+            ))
 
         parents = {
             category.slug: category
-            for category in Category.objects.filter(
-                parent__isnull=True
-            )
+            for category in Category.objects.filter(parent__isnull=True)
         }
 
-        products = Product.objects.all().order_by("id")
+        # First, merge known legacy category names independently of product
+        # classification. This also handles duplicate categories with no products.
+        for parent_slug, aliases in CATEGORY_ALIASES.items():
+            parent = parents.get(parent_slug)
+            if not parent:
+                self.stdout.write(self.style.WARNING(
+                    f"PARENT NOT FOUND FOR ALIASES: {parent_slug}"
+                ))
+                continue
+
+            if aliases:
+                merged, moved = merge_category_aliases(
+                    parent=parent,
+                    dry_run=dry_run,
+                    stdout=self.stdout,
+                    style=self.style,
+                )
+                merged_categories += merged
+                moved_products += moved
+
+        products = Product.objects.select_related("category").all().order_by("id")
 
         for product in products:
-
             result = classify_product(product)
 
             if not result:
-
                 unknown += 1
-
-                self.stdout.write(
-                    self.style.WARNING(
-                        f"UNKNOWN: {product.name}"
-                    )
-                )
-
+                self.stdout.write(self.style.WARNING(
+                    f"UNKNOWN: {product.name}"
+                ))
                 continue
 
             parent_slug = PARENT_ALIASES.get(
-            result["parent_slug"],
-            result["parent_slug"]
+                result["parent_slug"],
+                result["parent_slug"]
             )
-
             parent = parents.get(parent_slug)
 
             if not parent:
-
                 unknown += 1
-
-                self.stdout.write(
-                    self.style.ERROR(
-                        f"PARENT NOT FOUND: {result['parent_slug']} "
-                        f"| {product.name}"
-                    )
-                )
-
+                self.stdout.write(self.style.ERROR(
+                    f"PARENT NOT FOUND: {result['parent_slug']} | {product.name}"
+                ))
                 continue
 
-            subcategory_name = result["subcategory_name"]
-
-            subcategory_slug = (
-                f"{parent.slug}-{slugify(subcategory_name)}"
+            subcategory_name = canonical_subcategory_name(
+                parent_slug,
+                result["subcategory_name"]
             )
+            subcategory_slug = f"{parent.slug}-{slugify(subcategory_name)}"
 
             current_category = product.category
-
             if (
                 current_category
                 and current_category.parent_id == parent.id
-                and current_category.name.lower() == subcategory_name.lower()
+                and normalize(current_category.name) == normalize(subcategory_name)
+                and current_category.is_active
             ):
                 unchanged += 1
                 continue
@@ -832,35 +963,49 @@ class Command(BaseCommand):
             if dry_run:
                 categorized += 1
                 continue
+
             with transaction.atomic():
 
-                # Search by exact parent and normalized name
-                subcategory = Category.objects.filter(
-                    parent=parent,
-                    name__iexact=subcategory_name
-                ).first()
+                # 1. Cautam categoria dupa numele normalizat
+                # Astfel evitam diferentele de accente si scriere.
+                existing_categories = Category.objects.filter(
+                    parent=parent
+                ).order_by("id")
 
-                # Search by slug if not found
+                subcategory = None
+
+                for category in existing_categories:
+                    if normalize(category.name) == normalize(subcategory_name):
+                        subcategory = category
+                        break
+
+                # 2. Daca nu exista dupa nume, cautam dupa slug
                 if not subcategory:
                     subcategory = Category.objects.filter(
                         slug=subcategory_slug
                     ).first()
 
-                # Prevent assigning a category to the wrong parent
+                # 3. Verificam daca slug-ul apartine altei categorii
                 if subcategory and subcategory.parent_id != parent.id:
-
-                    self.stdout.write(
-                        self.style.ERROR(
-                            f"SLUG CONFLICT: {subcategory_slug} "
-                            f"| PRODUCT: {product.name}"
-                        )
-                    )
-
+                    self.stdout.write(self.style.ERROR(
+                        f"SLUG CONFLICT: {subcategory_slug} | PRODUCT: {product.name}"
+                    ))
                     unknown += 1
                     continue
 
-                # Create category only if missing
+                # 4. Cream categoria numai daca nu exista
                 if not subcategory:
+
+                    slug_owner = Category.objects.filter(
+                        slug=subcategory_slug
+                    ).first()
+
+                    if slug_owner:
+                        self.stdout.write(self.style.ERROR(
+                            f"SLUG ALREADY USED: {subcategory_slug} | PRODUCT: {product.name}"
+                        ))
+                        unknown += 1
+                        continue
 
                     subcategory = Category.objects.create(
                         name=subcategory_name,
@@ -869,35 +1014,37 @@ class Command(BaseCommand):
                         is_active=True,
                     )
 
-                # Activate category
+                    self.stdout.write(
+                        f"CREATED CATEGORY: {subcategory_name}"
+                    )
+
+                # 5. Reactivam categoria daca era dezactivata
+                updates = []
+
                 if not subcategory.is_active:
                     subcategory.is_active = True
-                    subcategory.save(update_fields=["is_active"])
+                    updates.append("is_active")
 
-                # Assign product
-                product.category = subcategory
-                product.save(update_fields=["category"])
+                if subcategory.name != subcategory_name:
+                    subcategory.name = subcategory_name
+                    updates.append("name")
+
+                if updates:
+                    subcategory.save(update_fields=updates)
+
+                # 6. Asociem produsul cu categoria corecta
+                if product.category_id != subcategory.id:
+                    product.category = subcategory
+                    product.save(update_fields=["category"])
 
             categorized += 1
 
         self.stdout.write("\n============================")
-
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"Categorized: {categorized}"
-            )
-        )
-
-        self.stdout.write(
-            f"Already correct: {unchanged}"
-        )
-
-        self.stdout.write(
-            self.style.WARNING(
-                f"Unknown: {unknown}"
-            )
-        )
-
+        self.stdout.write(self.style.SUCCESS(f"Categorized: {categorized}"))
+        self.stdout.write(f"Already correct: {unchanged}")
+        self.stdout.write(self.style.WARNING(f"Unknown: {unknown}"))
+        self.stdout.write(f"Merged duplicate categories: {merged_categories}")
+        self.stdout.write(f"Products moved during merge: {moved_products}")
         self.stdout.write("============================")
 
 def contains_phrase(text, phrase):

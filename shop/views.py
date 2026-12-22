@@ -26,8 +26,8 @@ from django.core.mail import send_mail , EmailMessage
 from django.contrib.auth.tokens import default_token_generator
 from django.utils.encoding import force_bytes ,force_str
 from django.contrib.sites.shortcuts import get_current_site
-from .models import PendingRegistration , Category
-from .forms import CheckoutContactForm , LoginForm , NewUserForm , ContactForm
+from .models import PendingRegistration , Category, Profile
+from .forms import CheckoutContactForm , LoginForm , NewUserForm , ContactForm, UpdateUserForm
 import secrets
 from datetime import timedelta
 from django.contrib.auth.hashers import make_password, check_password
@@ -721,25 +721,46 @@ def create_checkout_session(request, order_id):
     )
     return _start_stripe_checkout(request, order)
 
-@login_required(login_url="update_profile")
+
+
+@login_required(login_url="login")
 def update_profile(request):
-    """Allow the user to edit their profile information."""
-    if not request.user.is_authenticated:
-        messages.info(request, "Connectez-vous pour modifier votre profil.")
-        return redirect(f"{reverse('login')}?next={reverse('profile')}")
+    user = request.user
+    profile, created = Profile.objects.get_or_create(user=user)
 
     if request.method == "POST":
-        form = NewUserForm(request.POST, instance=request.user)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Votre profil a été mis à jour avec succès.")
-            return redirect('profile')
-        else:
-            messages.error(request, "Veuillez corriger les erreurs ci-dessous.")
-    else:
-        form = NewUserForm(instance=request.user)
+        user_form = UpdateUserForm(request.POST, instance=user)
 
-    return render(request, 'update_profile.html', {'form': form})
+        if user_form.is_valid():
+            user_form.save()
+
+            profile.phone = request.POST.get("phone", "")
+            profile.address = request.POST.get("address", "")
+            profile.postal_code = request.POST.get("postal_code", "")
+            profile.city = request.POST.get("city", "")
+            profile.country = request.POST.get("country", "France")
+            profile.save()
+
+            messages.success(
+                request,
+                "Profilul tău a fost actualizat cu succes."
+            )
+            return redirect("profile")
+
+        messages.error(
+            request,
+            "Te rugăm să corectezi erorile de mai jos."
+        )
+    else:
+        user_form = NewUserForm(instance=user)
+
+    return render(request, "update_profile.html", {
+        "form": user_form,
+        "user": user,
+        "profile": profile,
+    })
+
+
 
 def _start_stripe_checkout(request, order):
     """Create or reuse Stripe's hosted Checkout Session for a reserved order.

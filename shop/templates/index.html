@@ -208,12 +208,6 @@
                                 {{ product.name }}
                             </h3>
 
-                            {% if product.description %}
-                                <p class="mt-1 text-xs leading-relaxed text-gray-400">
-                                    {{ product.description }}
-                                </p>
-                            {% endif %}
-
                         </div>
 
                         <!-- Price -->
@@ -651,7 +645,7 @@
 
                 <div class="flex flex-col gap-2">
 
-                    {% for subcategory in category.subcategories.all %}
+                    {% for subcategory in category.active_subcategories %}
 
                     <a href="{% url 'category_detail' subcategory.slug %}{% if query %}?search={{ query|urlencode }}{% endif %}"
                        class="flex items-center justify-between gap-2 text-xs text-gray-400 transition-all duration-300 hover:translate-x-1 hover:text-[#c12026]">

@@ -40,6 +40,26 @@ class NewUserForm(UserCreationForm):
        raise forms.ValidationError("L'adresse email est déjà enregistrée.")
 
 
+class UpdateUserForm(forms.ModelForm):
+    email = forms.EmailField(required=True)
+
+    class Meta:
+        model = User
+        fields = ("first_name", "last_name", "email")
+
+    def clean_email(self):
+        email = self.cleaned_data.get("email")
+
+        if User.objects.filter(email=email).exclude(
+            pk=self.instance.pk
+        ).exists():
+            raise forms.ValidationError(
+                "Cette adresse email est déjà utilisée."
+            )
+
+        return email
+
+
 class ContactForm(forms.Form):
     name = forms.CharField(
         max_length=100,

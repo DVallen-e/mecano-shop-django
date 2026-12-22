@@ -3,9 +3,10 @@
 
 from decimal import Decimal
 import unicodedata
-
+from .utils import convert_image_to_webp
 from django.conf import settings
 from django.db import models
+from django.contrib.auth.models import User
 from django.utils import timezone
 # Keep shipping rules here so cart display and order creation use the same values.
 FREE_SHIPPING_THRESHOLD = Decimal("120.00")
@@ -81,7 +82,7 @@ class Product(models.Model):
     """A catalog product and its current available stock."""
 
     name = models.CharField(max_length=200)
-    slug = models.SlugField(unique=True)
+    slug = models.SlugField(unique=True , max_length=200)
 
     reference = models.CharField(
         max_length=100,
@@ -309,3 +310,20 @@ class ProductCharacteristic(models.Model):
 
     def __str__(self):
         return f"{self.name}: {self.value}"
+
+
+class Profile(models.Model):
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name="profile"
+    )
+
+    phone = models.CharField(max_length=20, blank=True)
+    address = models.CharField(max_length=255, blank=True)
+    postal_code = models.CharField(max_length=10, blank=True)
+    city = models.CharField(max_length=100, blank=True)
+    country = models.CharField(max_length=100, default="France")
+
+    def __str__(self):
+        return self.user.username
